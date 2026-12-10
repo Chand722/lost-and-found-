@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lost & Found Detective</title>
+  <!-- PromptWars x NIAT-CDU - multi-agent lost & found (intake -> matcher -> verifier -> notifier) -->
+  <style>
+    :root {
+      --bg: #f5f6fa; --card: #ffffff; --text: #1d2130; --muted: #6b7280;
+      --accent: #5b4bff; --accent-2: #ff7a59; --border: #e3e5ee; --ok: #15a36b; --bad: #d93a4a;
+      --radius: 14px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #12141c; --card: #1c1f2b; --text: #eceef5; --muted: #9aa0b4; --border: #2c3040; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { padding: 28px 20px 18px; text-align: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; }
+    header h1 { margin: 0 0 4px; font-size: 1.8rem; }
+    header p { margin: 0; opacity: .9; }
+    .keybox { margin: 14px auto 0; max-width: 420px; display: flex; gap: 8px; }
+    .keybox input { flex: 1; }
+    main { max-width: 820px; margin: 0 auto; padding: 20px; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    nav button { flex: 1; min-width: 110px; padding: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 999px; cursor: pointer; font-weight: 600; }
+    nav button[aria-selected="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+    section[hidden] { display: none; }
+    .card, article { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; }
+    h2 { margin-top: 0; }
+    label { display: block; font-weight: 600; font-size: .9rem; margin: 12px 0 4px; }
+    input, textarea, select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+    textarea { min-height: 80px; resize: vertical; }
+    button.primary { margin-top: 14px; padding: 10px 18px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+    button.primary:disabled { opacity: .6; cursor: wait; }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 700; background: var(--accent); color: #fff; }
+    .muted { color: var(--muted); font-size: .9rem; }
+    .tags span { display: inline-block; margin: 2px 4px 2px 0; padding: 2px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); font-size: .8rem; }
+    .score { float: right; }
+    .msg-ok { color: var(--ok); font-weight: 600; }
+    .msg-bad { color: var(--bad); font-weight: 600; }
+    dialog { border: 0; border-radius: var(--radius); padding: 22px; width: min(480px, 92vw); background: var(--card); color: var(--text); }
+    dialog::backdrop { background: rgba(0, 0, 0, .5); }
+    footer { text-align: center; padding: 20px; color: var(--muted); font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🕵️ Lost &amp; Found Detective</h1>
+    <p>AI agents that match, verify and return lost belongings</p>
+    <div class="keybox">
+      <input id="apikey" type="password" placeholder="Paste Anthropic API key (optional)" aria-label="API key">
+    </div>
+  </header>
+
+  <main>
+    <nav role="tablist" aria-label="Sections">
+      <button role="tab" data-tab="lost" aria-selected="true">Lost</button>
+      <button role="tab" data-tab="found" aria-selected="false">Found</button>
+      <button role="tab" data-tab="matches" aria-selected="false">Matches</button>
+      <button role="tab" data-tab="inbox" aria-selected="false">Inbox</button>
+    </nav>
+
+    <section id="tab-lost">
+      <form class="card" id="lostForm">
+        <h2>Report a lost item</h2>
+        <label for="l_desc">What did you lose?</label>
+        <textarea id="l_desc" required placeholder="Black Boat earbuds case with a blue sticker"></textarea>
+        <label for="l_place">Where?</label>
+        <input id="l_place" required placeholder="Library, 2nd floor">
+        <label for="l_time">When?</label>
+        <input id="l_time" type="datetime-local" required>
+        <label for="l_contact">Your email / phone</label>
+        <input id="l_contact" required>
+        <label for="l_img">Photo (optional)</label>
+        <input id="l_img" type="file" accept="image/*">
+        <button class="primary" type="submit">Submit lost report</button>
+        <p class="muted" id="l_out"></p>
+      </form>
+    </section>
+
+    <section id="tab-found" hidden>
+      <form class="card" id="foundForm">
+        <h2>Report a found item</h2>
+        <label for="f_desc">What did you find?</label>
+        <textarea id="f_desc" required></textarea>
+        <label for="f_place">Where?</label>
+        <input id="f_place" required>
+        <label for="f_time">When?</label>
+        <input id="f_time" type="datetime-local" required>
+        <label for="f_contact">Your email / phone</label>
+        <input id="f_contact" required>
+        <label for="f_secret">Secret detail only the owner would know (kept hidden)</label>
+        <input id="f_secret" required placeholder="e.g. name written inside the lid">
+        <label for="f_img">Photo (optional)</label>
+        <input id="f_img" type="file" accept="image/*">
+        <button class="primary" type="submit">Submit found report</button>
+        <p class="muted" id="f_out"></p>
+      </form>
+    </section>
+
+    <section id="tab-matches" hidden>
+      <div class="card">
+        <h2>Find my item</h2>
+        <label for="lostPick">Your lost report</label>
+        <select id="lostPick"></select>
+        <button class="primary" id="findBtn" type="button">Find matches</button>
+      </div>
+      <div id="results"></div>
+    </section>
+
+    <section id="tab-inbox" hidden>
+      <div class="card"><h2>Notifications</h2><div id="inbox"></div></div>
+    </section>
+  </main>
+
+  <dialog id="verifyDlg">
+    <form method="dialog" id="verifyForm">
+      <h2>Verify ownership</h2>
+      <div id="questions"></div>
+      <p id="verifyOut"></p>
+      <button class="primary" id="verifyBtn" type="button">Submit answers</button>
+      <button class="primary" value="cancel" style="background:var(--muted)">Close</button>
+    </form>
+  </dialog>
+
+  <footer>Built for PromptWars x NIAT-CDU</footer>
+
+<script>
+const MODEL = "claude-sonnet-5-5";
+const $ = s => document.querySelector(s);
+
+let items = JSON.parse(localStorage.getItem("lf_items") || "[]");
+let notifs = JSON.parse(localStorage.getItem("lf_notifs") || "[]");
+let claim = null; // {lostId, foundId, questions}
+
+function saveAll() {
+  localStorage.setItem("lf_items", JSON.stringify(items));
+  localStorage.setItem("lf_notifs", JSON.stringify(notifs));
+}
+
+// escape text before putting it in innerHTML
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+$("#apikey").value = sessionStorage.getItem("lf_key") || "";
+$("#apikey").addEventListener("change", e => sessionStorage.setItem("lf_key", e.target.value.trim()));
+
+// ---------- talking to Claude ----------
+async function askClaude(prompt, img) {
+  const key = $("#apikey").value.trim();
+  if (!key) return null;
+  const content = [];
+  if (img) {
+    const [meta, b64] = img.split(",");
+    const type = meta.match(/data:(.*);base64/)[1];
+    content.push({ type: "image", source: { type: "base64", media_type: type, data: b64 } });
+  }
+  content.push({ type: "text", text: prompt + "\nReply with valid JSON only." });
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      body: JSON.stringify({ model: MODEL, max_tokens: 1000, messages: [{ role: "user", content }] })
+    });
+    const data = await r.json();
+    const txt = data.content[0].text.replace(/```json|```/g, "").trim();
+    return JSON.parse(txt);
+  } catch (e) {
+    console.log("claude failed", e);
+    return null;
+  }
+}
+
+function fileToDataUrl(file) {
+  return new Promise(res => {
+    if (!file) return res(null);
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.readAsDataURL(file);
+  });
+}
+
+// ---------- agent 1: intake ----------
+async function intake(desc, img) {
+  const out = await askClaude(
+    "Extract attributes of this lost/found item. JSON keys: category, color, brand, features (array), keywords (array). Description: " + desc, img);
+  if (out) return out;
+
+  // no api key -> simple fallback
+  const low = desc.toLowerCase();
+  const cats = { phone: ["phone", "iphone"], wallet: ["wallet"], "id card": ["id", "card"], book: ["book"], bag: ["bag", "backpack"], keys: ["key"], earbuds: ["earbuds", "airpods"] };
+  let category = "other";
+  for (const c in cats) if (cats[c].some(w => low.includes(w))) { category = c; break; }
+  const color = ["black", "blue", "red", "white", "green", "brown", "grey", "pink"].find(c => low.includes(c)) || "";
+  return { category, color, brand: "", features: [], keywords: (low.match(/[a-z]{4,}/g) || []).slice(0, 10) };
+}
+
+// ---------- agent 2: matcher ----------
+function words(s) { return new Set((s.toLowerCase().match(/[a-z]{3,}/g) || [])); }
+function overlap(a, b) {
+  const A = words(a), B = words(b);
+  if (!A.size || !B.size) return 0;
+  let n = 0; A.forEach(w => { if (B.has(w)) n++; });
+  return n / Math.min(A.size, B.size);
+}
+
+function ruleScore(lost, found) {
+  let s = 0; const why = [];
+  const a = lost.attrs, b = found.attrs;
+  if (a.category === b.category) { s += 0.2; why.push("same category"); }
+  if (a.color && a.color === b.colour) { s += 0.1; why.push("same color"); }
+  if (a.brand && a.brand.toLowerCase() === (b.brand || "").toLowerCase()) { s += 0.05; why.push("same brand"); }
+  const loc = overlap(lost.place, found.place);
+  s += 0.1 * loc;
+  if (loc > 0.5) why.push("close location");
+  const hrs = (new Date(lost.ts) - new Date(found.ts)) / 36e5;
+  if (hrs >= 0 && hrs <= 72) { s += 0.15 * (1 - hrs / 72); why.push("found " + Math.round(hrs) + "h after loss"); }
+  return { s, why };
+}
+
+// semantic part: ask claude how likely each found item is the same object
+async function semanticScores(lost, founds) {
+  const list = founds.map(f => ({ id: f.id, description: f.desc, place: f.place }));
+  const out = await askClaude(
+    "A person lost: \"" + lost.desc + "\" at \"" + lost.place + "\".\nFound items: " + JSON.stringify(list) +
+    "\nJudge by MEANING (synonyms count, e.g. 'backpack' ~ 'laptop bag'). For each found item give a 0-1 score of being the same object. " +
+    'JSON: {"scores":[{"id":number,"score":number,"reason":"short"}]}');
+  const map = {};
+  if (out && out.scores) out.scores.forEach(x => map[x.id] = x);
+  return map;
+}
+
+async function findMatches(lost) {
+  const founds = items.filter(i => i.kind === "found" && i.status === "open");
+  const sem = await semanticScores(lost, founds);
+  return founds.map(f => {
+    const r = ruleScore(lost, f);
+    let semScore, why = r.why;
+    if (sem[f.id]) { semScore = sem[f.id].score; if (sem[f.id].reason) why = [...why, sem[f.id].reason]; }
+    else semScore = overlap(lost.desc, f.desc);
+    return { found: f, score: Math.round((r.s + 0.45 * semScore) * 100) / 100, why };
+  }).sort((x, y) => y.score - x.score);
+}
+
+// ---------- agent 3: verifier ----------
+async function makeQuestions(found) {
+  const out = await askClaude(
+    "Write 3 short questions to check if someone really owns this item. Do NOT leak the answers.\nPublic description: " + found.desc +
+    "\nSecret detail only the finder knows: " + found.secret + '\nJSON: {"questions":["..","..",".."]}');
+  if (out && out.questions) return out.questions.slice(0, 3);
+  return ["Any unique marks or stickers on it?", "What was inside or attached to it?", "Tell me one detail that can't be seen from outside."];
+}
+
+async function grade(found, questions, answers) {
+  const out = await askClaude(
+    "Is the claimant the real owner? Secret detail: " + found.secret + "\nQuestions: " + JSON.stringify(questions) +
+    "\nAnswers: " + JSON.stringify(answers) + '\nJSON: {"confidence": number between 0 and 1, "reason": "short"}');
+  if (out) return { conf: Number(out.confidence) || 0, reason: out.reason || "" };
+  return { conf: Math.round(overlap(found.secret, answers.join(" ")) * 100) / 100, reason: "no api key, plain word compare" };
+}
+
+// ---------- agent 4: notifier ----------
+function notify(contact, msg) {
+  notifs.unshift({ contact, msg, created: new Date().toLocaleString() });
+  saveAll();
+  // TODO: send real email / whatsapp
+}
+
+// ---------- ui ----------
+document.querySelectorAll("nav button").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b === btn));
+  ["lost", "found", "matches", "inbox"].forEach(t => $("#tab-" + t).hidden = (t !== btn.dataset.tab));
+  if (btn.dataset.tab === "matches") refreshPick();
+  if (btn.dataset.tab === "inbox") renderInbox();
+}));
+
+const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+$("#l_time").value = now; $("#f_time").value = now;
+
+async function submitItem(e, kind) {
+  e.preventDefault();
+  const p = kind === "lost" ? "l_" : "f_";
+  const btn = e.target.querySelector("button");
+  btn.disabled = true; btn.textContent = "Analysing...";
+  const img = await fileToDataUrl($("#" + p + "img").files[0]);
+  const desc = $("#" + p + "desc").value;
+  const attrs = await intake(desc, img);
+  items.push({
+    id: Date.now(), kind, desc, attrs, status: "open",
+    place: $("#" + p + "place").value, ts: $("#" + p + "time").value,
+    contact: $("#" + p + "contact").value, secret: kind === "found" ? $("#f_secret").value : ""
+  });
+  saveAll();
+  $("#" + p + "out").innerHTML = "Saved ✅ Detected: <b>" + esc(attrs.category) + "</b> " + esc(attrs.color || "");
+  e.target.reset(); $("#l_time").value = now; $("#f_time").value = now;
+  btn.disabled = false; btn.textContent = kind === "lost" ? "Submit lost report" : "Submit found report";
+}
+$("#lostForm").addEventListener("submit", e => submitItem(e, "lost"));
+$("#foundForm").addEventListener("submit", e => submitItem(e, "found"));
+
+function refreshPick() {
+  const lost = items.filter(i => i.kind === "lost" && i.status === "open");
+  $("#lostPick").innerHTML = lost.map(l => `<option value="${l.id}">${esc(l.desc.slice(0, 50))}</option>`).join("");
+}
+
+$("#findBtn").addEventListener("click", async () => {
+  const lost = items.find(i => i.id == $("#lostPick").value);
+  if (!lost) { $("#results").innerHTML = "<p class='muted'>Add a lost report first.</p>"; return; }
+  $("#findBtn").disabled = true; $("#findBtn").textContent = "Searching...";
+  const res = (await findMatches(lost)).filter(r => r.score >= 0.3);
+  $("#results").innerHTML = res.length ? res.map(r => `
+    <article>
+      <span class="badge score">${r.score}</span>
+      <h3>Found #${String(r.found.id).slice(-4)}</h3>
+      <p>${esc(r.found.desc)}</p>
+      <p class="muted">📍 ${esc(r.found.place)}</p>
+      <div class="tags">${r.why.map(w => `<span>${esc(w)}</span>`).join("")}</div>
+      <button class="primary" data-found="${r.found.id}" data-lost="${lost.id}">This is mine</button>
+    </article>`).join("") : "<p class='muted'>No good matches yet.</p>";
+  $("#findBtn").disabled = false; $("#findBtn").textContent = "Find matches";
+});
+
+$("#results").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-found]");
+  if (!b) return;
+  const found = items.find(i => i.id == b.dataset.found);
+  b.disabled = true; b.textContent = "Preparing...";
+  const questions = await makeQuestions(found);
+  claim = { lostId: Number(b.dataset.lost), foundId: found.id, questions };
+  $("#questions").innerHTML = questions.map((q, i) => `<label for="ans${i}">${esc(q)}</label><input id="ans${i}">`).join("");
+  $("#verifyOut").textContent = "";
+  b.disabled = false; b.textContent = "This is mine";
+  $("#verifyDlg").showModal();
+});
+
+$("#verifyBtn").addEventListener("click", async () => {
+  const found = items.find(i => i.id === claim.foundId);
+  const lost = items.find(i => i.id === claim.lostId);
+  const answers = claim.questions.map((_, i) => $("#ans" + i).value);
+  $("#verifyBtn").disabled = true;
+  const { conf, reason } = await grade(found, claim.questions, answers);
+  $("#verifyBtn").disabled = false;
+  if (conf >= 6) {
+    notify(lost.contact, "Verified! Contact the finder: " + found.contact);
+    notify(found.contact, "Owner verified for your found item. Contact: " + lost.contact);
+    lost.status = "matched";
+    saveAll();
+    $("#verifyOut").innerHTML = `<span class="msg-ok">Verified (${conf}). Both sides notified.</span>`;
+  } else {
+    $("#verifyOut").innerHTML = `<span class="msg-bad">Couldn't verify (${conf}): ${esc(reason)}</span>`;
+  }
+});
+
+function renderInbox() {
+  $("#inbox").innerHTML = notifs.length
+    ? notifs.map(n => `<p>📨 <b>${esc(n.contact)}</b> <span class="muted">(${esc(n.created)})</span><br>${esc(n.msg)}</p>`).join("")
+    : "<p class='muted'>Nothing here yet.</p>";
+}
+</script>
+</body>
+</html>
